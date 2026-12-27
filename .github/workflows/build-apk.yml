@@ -38,19 +38,43 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Find project root & build Debug APK
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SETTINGS_FILE="$(find . -maxdepth 4 -name "settings.gradle.kts" -o -name "settings.gradle" | head -n 1)"
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            ZIP_FILE="$(find . -maxdepth 2 -name "*.zip" | head -n 1)"
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Unzipping $ZIP_FILE..."
+              unzip -qo "$ZIP_FILE" -d _unpacked
+              SETTINGS_FILE="$(find _unpacked -maxdepth 4 -name "settings.gradle.kts" -o -name "settings.gradle" | head -n 1)"
+            fi
+          fi
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: Tsy hita ny settings.gradle.kts! Ireto ireo rakitra ao amin'ny repo:"
+            find . -maxdepth 3 -not -path '*/.*'
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_DIR" > "$PROJECT_DIR/local.properties"
+          echo "Building Android project in: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon --console=plain
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: unfollowguard-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           retention-days: 30
 
       - name: Publish Release APK (on version tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/debug/*.apk
+          files: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           generate_release_notes: true
